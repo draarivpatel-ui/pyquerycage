@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run unit tests
+        run: PYTHONPATH=src python3 -m unittest discover -s tests
+      - name: Run examples
+        run: |
+          PYTHONPATH=src python3 examples/basic_usage.py
+          PYTHONPATH=src python3 examples/framework_params.py
+          PYTHONPATH=src python3 examples/schema_and_sanitize.py
+      - name: Run CLI smoke tests
+        run: |
+          PYTHONPATH=src python3 -m pyquerycage audit 'page=1&tag=python' --policy rest-api --json
+          PYTHONPATH=src python3 -m pyquerycage parse 'page=1' --policy rest-api --json
+          PYTHONPATH=src python3 -m pyquerycage sanitize 'page=1&%24ne=2' --policy rest-api --json || test "$?" -eq 1
+          printf '{"page":"1"}' | PYTHONPATH=src python3 -m pyquerycage check-params --policy rest-api --json
+          PYTHONPATH=src python3 -m pyquerycage --version
+      - name: Install build tooling
+        run: python3 -m pip install build
+      - name: Build source and wheel distributions
+        run: python3 -m build
+      - name: Verify distribution contents
+        run: python3 scripts/check_dist.py dist

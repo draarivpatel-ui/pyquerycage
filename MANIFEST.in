@@ -1,0 +1,9 @@
+include README.md
+include LICENSE
+include SECURITY.md
+include CONTRIBUTING.md
+include CHANGELOG.md
+recursive-include examples *.py
+recursive-include tests *.py
+recursive-include scripts *.py
+recursive-include src/pyquerycage py.typed

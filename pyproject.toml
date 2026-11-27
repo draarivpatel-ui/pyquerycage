@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pyquerycage"
+version = "1.0.0"
+description = "Zero-dependency URL query-string, HPP, prototype pollution, and NoSQL injection security firewall"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "draarivpatel-ui contributors" }]
+keywords = [
+    "application-security",
+    "hpp",
+    "http-parameter-pollution",
+    "mongodb-security",
+    "nosql-injection",
+    "parameter-validation",
+    "prototype-pollution",
+    "query-string",
+    "security",
+    "zero-dependency",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Internet :: WWW/HTTP",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.scripts]
+pyquerycage = "pyquerycage.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/draarivpatel-ui/pyquerycage"
+Repository = "https://github.com/draarivpatel-ui/pyquerycage"
+Issues = "https://github.com/draarivpatel-ui/pyquerycage/issues"
+Documentation = "https://github.com/draarivpatel-ui/pyquerycage#readme"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["pyquerycage*"]
+exclude = ["tests*"]
+
+[tool.setuptools.package-data]
+pyquerycage = ["py.typed"]
