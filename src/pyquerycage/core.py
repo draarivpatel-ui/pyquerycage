@@ -8,13 +8,22 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ._canonical import scalar_to_string, serialize_tree
 from ._immutable import FrozenDict, deep_freeze, mutable_copy
-from ._keys import PathSegment, inspect_key_security, parse_key_path, root_for_param, validate_strict_segments
+from ._keys import (
+    PathSegment,
+    inspect_key_security,
+    parse_key_path,
+    root_for_param,
+    tolerant_key_segments,
+    validate_strict_segments,
+)
 from ._text import (
     decode_component_once,
+    exact_string,
     first_forbidden_character,
     has_percent_triplet,
     neutralize_terminal,
     utf8_byte_length,
+    utf8_byte_length_capped,
 )
 from .errors import ERROR_CODES, QueryCageError, QueryInputError, QueryValidationError
 from .model import QueryAuditResult, QueryFinding, QueryStats
@@ -53,6 +62,7 @@ class _State:
         self.truncated_findings = False
         self.byte_length = 0
         self.param_count = 0
+        self.input_key_count = 0
         self.entry_count = 0
         self.max_depth_observed = 0
         self.duplicate_count = 0
@@ -102,52 +112,83 @@ def _entry_error(entry: _Entry, state: _State, code: str, message: str) -> None:
 
 def _decode_bytes_input(data: bytes, state: _State) -> Optional[str]:
     try:
-        return data.decode("utf-8", "strict")
+        return bytes.decode(data, "utf-8", "strict")
     except UnicodeDecodeError:
         _error(state, ERROR_CODES["INVALID_ENCODING"], "query bytes are not valid UTF-8")
+        return None
+    except Exception:
+        _error(state, ERROR_CODES["INVALID_INPUT"], "query bytes could not be decoded safely")
         return None
 
 
 def _consume_query_input(input_value: Any, state: _State) -> List[_Entry]:
     if isinstance(input_value, bytes):
+        try:
+            state.byte_length = bytes.__len__(input_value)
+        except Exception:
+            _error(state, ERROR_CODES["INVALID_INPUT"], "query byte input length could not be read safely")
+            return []
+        if state.byte_length > state.policy.max_bytes:
+            _error(state, ERROR_CODES["QUERY_TOO_LARGE"], "query byte length exceeds the configured maximum")
+            return []
         source = _decode_bytes_input(input_value, state)
         if source is None:
             return []
     elif isinstance(input_value, str):
-        source = input_value
+        try:
+            if type(input_value) is not str and str.__len__(input_value) > state.policy.max_bytes:
+                state.byte_length = state.policy.max_bytes + 1
+                _error(state, ERROR_CODES["QUERY_TOO_LARGE"], "query byte length exceeds the configured maximum")
+                return []
+            source = exact_string(input_value)
+        except Exception:
+            _error(state, ERROR_CODES["INVALID_INPUT"], "query string input could not be read safely")
+            return []
+        state.byte_length = utf8_byte_length_capped(source, state.policy.max_bytes)
+        if state.byte_length > state.policy.max_bytes:
+            _error(state, ERROR_CODES["QUERY_TOO_LARGE"], "query byte length exceeds the configured maximum")
+            return []
     else:
         _error(state, ERROR_CODES["INVALID_INPUT"], "query input must be a string or UTF-8 bytes")
         return []
 
     if source.startswith("?"):
         source = source[1:]
-    state.byte_length = utf8_byte_length(source)
-    if state.byte_length > state.policy.max_bytes:
-        _error(state, ERROR_CODES["QUERY_TOO_LARGE"], "query byte length exceeds the configured maximum")
-        return []
+        state.byte_length = utf8_byte_length_capped(source, state.policy.max_bytes)
     if state.policy.reject_fragments and "#" in source:
         _error(state, ERROR_CODES["FRAGMENT_SMUGGLING"], "raw fragment delimiters are not allowed inside a query string")
 
-    pieces = [piece for piece in source.split("&") if piece != ""]
-    state.param_count = len(pieces)
-    if state.param_count > state.policy.max_params:
-        _error(state, ERROR_CODES["TOO_MANY_PARAMS"], "query parameter count exceeds the configured maximum")
-        pieces = pieces[: state.policy.max_params]
-
     entries: List[_Entry] = []
-    for ordinal, piece in enumerate(pieces, 1):
-        equal = piece.find("=")
-        raw_key = piece if equal < 0 else piece[:equal]
-        raw_value = "" if equal < 0 else piece[equal + 1 :]
-        if state.policy.reject_semicolons and ";" in piece:
-            _error(
-                state,
-                ERROR_CODES["SEMICOLON_DELIMITER"],
-                "semicolon delimiters create parser differential risk",
-                raw_key,
-                ordinal,
-            )
-        entries.append(_Entry(ordinal=ordinal, raw_key=raw_key, raw_value=raw_value, direct=False))
+    position = 0
+    source_length = len(source)
+    ordinal = 0
+    too_many_reported = False
+    while True:
+        ampersand = source.find("&", position)
+        end = source_length if ampersand < 0 else ampersand
+        if end > position:
+            ordinal += 1
+            if ordinal <= state.policy.max_params:
+                piece = source[position:end]
+                equal = piece.find("=")
+                raw_key = piece if equal < 0 else piece[:equal]
+                raw_value = "" if equal < 0 else piece[equal + 1 :]
+                if state.policy.reject_semicolons and ";" in piece:
+                    _error(
+                        state,
+                        ERROR_CODES["SEMICOLON_DELIMITER"],
+                        "semicolon delimiters create parser differential risk",
+                        raw_key,
+                        ordinal,
+                    )
+                entries.append(_Entry(ordinal=ordinal, raw_key=raw_key, raw_value=raw_value, direct=False))
+            elif not too_many_reported:
+                _error(state, ERROR_CODES["TOO_MANY_PARAMS"], "query parameter count exceeds the configured maximum")
+                too_many_reported = True
+        if ampersand < 0:
+            break
+        position = ampersand + 1
+    state.param_count = ordinal
     return entries
 
 
@@ -159,7 +200,7 @@ def _decode_component_for_entry(entry: _Entry, state: _State, raw: str, label: s
             state,
             ERROR_CODES["INVALID_ENCODING"],
             "parameter " + label + " is not valid strict UTF-8 percent encoding",
-            entry.raw_key,
+            entry.key or entry.raw_key,
             entry.ordinal,
         )
         return None
@@ -168,7 +209,7 @@ def _decode_component_for_entry(entry: _Entry, state: _State, raw: str, label: s
             state,
             ERROR_CODES["DOUBLE_ENCODING"],
             "multiple layers of percent encoding are not allowed",
-            entry.raw_key,
+            entry.key or entry.raw_key,
             entry.ordinal,
         )
     return decoded
@@ -178,7 +219,7 @@ def _validate_text_component(entry: _Entry, state: _State, value: str, label: st
     valid = True
     if len(value) > maximum or utf8_byte_length(value) > maximum:
         code = ERROR_CODES["KEY_TOO_LONG"] if label == "key" else ERROR_CODES["VALUE_TOO_LONG"]
-        _error(state, code, "parameter " + label + " exceeds the configured byte length", entry.raw_key, entry.ordinal)
+        _error(state, code, "parameter " + label + " exceeds the configured byte length", entry.key or entry.raw_key, entry.ordinal)
         valid = False
     _, char, kind = first_forbidden_character(value)
     if kind:
@@ -197,26 +238,43 @@ def _validate_text_component(entry: _Entry, state: _State, value: str, label: st
         else:
             code = ERROR_CODES["BIDI_OR_FORMAT_CHARACTER"]
             message = "parameter " + label + " contains a bidirectional, zero-width, or format character"
-        _error(state, code, message, entry.raw_key, entry.ordinal)
+        _error(state, code, message, entry.key or entry.raw_key, entry.ordinal)
         valid = False
     if state.policy.reject_semicolons and ";" in value:
         _error(
             state,
             ERROR_CODES["SEMICOLON_DELIMITER"],
             "semicolon characters create parser differential risk",
-            entry.raw_key,
+            entry.key or entry.raw_key,
             entry.ordinal,
         )
         valid = False
     return valid
 
 
+def _inspect_malformed_key_text(display_key: str, state: _State, index: Optional[int] = None) -> None:
+    segments = tolerant_key_segments(display_key)
+    if not segments:
+        return
+
+    def path_error(code: str, message: str) -> None:
+        _error(state, code, message, display_key, index)
+
+    inspect_key_security(display_key, segments, state.policy, path_error)
+
+
+def _inspect_malformed_key_security(entry: _Entry, state: _State) -> None:
+    _inspect_malformed_key_text(entry.key or entry.raw_key, state, entry.ordinal)
+
+
 def _prepare_entry(entry: _Entry, state: _State) -> Optional[_Entry]:
     key = _decode_component_for_entry(entry, state, entry.raw_key, "key")
-    value = _decode_component_for_entry(entry, state, entry.raw_value, "value")
-    if key is None or value is None:
+    if key is None:
         return None
     entry.key = key
+    value = _decode_component_for_entry(entry, state, entry.raw_value, "value")
+    if value is None:
+        return None
     entry.value = value
     valid_key = _validate_text_component(entry, state, key, "key", state.policy.max_key_length)
     valid_value = _validate_text_component(entry, state, value, "value", state.policy.max_value_length)
@@ -228,6 +286,7 @@ def _prepare_entry(entry: _Entry, state: _State) -> Optional[_Entry]:
 
     path = parse_key_path(entry.key, state.policy, path_error)
     if path is None:
+        _inspect_malformed_key_security(entry, state)
         return None
     entry.path = path
     entry.depth = len(path) - 1
@@ -314,6 +373,7 @@ def _prepare_object_entry(entry: _Entry, state: _State) -> Optional[_Entry]:
         return None
     combined = _combine_object_path(entry, state)
     if combined is None:
+        _inspect_malformed_key_security(entry, state)
         return None
 
     def path_error(code: str, message: str) -> None:
@@ -609,35 +669,100 @@ def audit_query(input_value: Any, policy: Any = None, schema: Any = None, **poli
 def _scalar_or_error(value: Any) -> Optional[str]:
     try:
         return scalar_to_string(value)
-    except (TypeError, ValueError):
+    except Exception:
         return None
 
 
+def _scan_rejected_value_security(value: Any, object_path: Tuple[Any, ...], state: _State) -> None:
+    budget = state.policy.max_params
+    scanned = 0
+    seen = {}
+    stack = [(object_path, value)]
+    while stack and scanned < budget:
+        path, node = stack.pop()
+        if len(path) > state.policy.max_depth + 2:
+            continue
+        if isinstance(node, Mapping):
+            identity = id(node)
+            if identity in seen:
+                continue
+            seen[identity] = node
+            try:
+                iterator = iter(node.items())
+            except Exception:
+                continue
+            try:
+                for key, child in iterator:
+                    scanned += 1
+                    if scanned >= budget:
+                        break
+                    if not isinstance(key, str):
+                        continue
+                    try:
+                        key = exact_string(key)
+                    except Exception:
+                        continue
+                    child_path = path + (key,)
+                    _inspect_malformed_key_text(_display_object_path(child_path), state)
+                    if isinstance(child, (Mapping, list, tuple)):
+                        stack.append((child_path, child))
+            except Exception:
+                continue
+            continue
+        if isinstance(node, (list, tuple)):
+            try:
+                if len(node) > state.policy.max_array_length:
+                    continue
+                for index, item in enumerate(node):
+                    if index >= state.policy.max_array_length:
+                        break
+                    if isinstance(item, (Mapping, list, tuple)):
+                        stack.append((path + (index,), item))
+            except Exception:
+                continue
+
+
+def _str_subclass_exceeds_limit(value: Any, maximum: int) -> bool:
+    return isinstance(value, str) and type(value) is not str and str.__len__(value) > maximum
+
+
 def _append_object_entry(state: _State, entries: List[_Entry], object_path: Tuple[Any, ...], value: Any) -> bool:
-    if len(entries) >= state.policy.max_params:
+    state.param_count += 1
+    if state.param_count > state.policy.max_params:
         if not state.limit_hit:
             _error(state, ERROR_CODES["TOO_MANY_PARAMS"], "query parameter count exceeds the configured maximum")
             state.limit_hit = True
-        state.param_count += 1
         return False
+    if _str_subclass_exceeds_limit(value, state.policy.max_value_length):
+        _error(state, ERROR_CODES["VALUE_TOO_LONG"], "parameter value exceeds the configured byte length", _display_object_path(object_path))
+        return True
     scalar = _scalar_or_error(value)
     if scalar is None:
+        _inspect_malformed_key_text(_display_object_path(object_path), state)
+        if isinstance(value, (Mapping, list, tuple)):
+            _scan_rejected_value_security(value, object_path, state)
         _error(state, ERROR_CODES["INVALID_INPUT"], "parameter values must be scalar query values, arrays, or plain mappings")
         return True
     entries.append(
         _Entry(
-            ordinal=len(entries) + 1,
+            ordinal=state.param_count,
             raw_key=_display_object_path(object_path),
             raw_value=scalar,
             direct=True,
             object_path=object_path,
         )
     )
-    state.param_count += 1
     return True
 
 
-def _flatten_mapping(mapping: Mapping, path: Tuple[Any, ...], state: _State, entries: List[_Entry], active: set) -> None:
+def _flatten_mapping(
+    mapping: Mapping,
+    path: Tuple[Any, ...],
+    state: _State,
+    entries: List[_Entry],
+    active: set,
+    seen: dict,
+) -> None:
     if state.limit_hit:
         return
     if len(path) > state.policy.max_depth + 1:
@@ -647,38 +772,86 @@ def _flatten_mapping(mapping: Mapping, path: Tuple[Any, ...], state: _State, ent
     if identity in active:
         _error(state, ERROR_CODES["INVALID_INPUT"], "mapping input must not contain cyclic references", _display_object_path(path))
         return
+    if identity in seen:
+        _error(state, ERROR_CODES["INVALID_INPUT"], "mapping input must be a tree without shared mutable references", _display_object_path(path))
+        return
+    seen[identity] = mapping
     active.add(identity)
     try:
-        for key, child in mapping.items():
-            if state.limit_hit:
-                break
-            if not isinstance(key, str):
-                _error(state, ERROR_CODES["INVALID_INPUT"], "mapping keys must be strings")
-                continue
-            child_path = path + (key,)
-            if isinstance(child, Mapping):
-                _flatten_mapping(child, child_path, state, entries, active)
-                continue
-            if isinstance(child, (list, tuple)):
-                if len(child) > state.policy.max_array_length:
-                    _error(state, ERROR_CODES["SPARSE_ARRAY"], "array input exceeds the configured maximum length", key)
+        try:
+            iterator = iter(mapping.items())
+        except Exception:
+            _error(state, ERROR_CODES["INVALID_INPUT"], "mapping input could not be read safely", _display_object_path(path))
+            return
+        try:
+            for key, child in iterator:
+                if state.limit_hit:
+                    break
+                state.input_key_count += 1
+                if state.input_key_count > state.policy.max_params * (state.policy.max_depth + 2):
+                    _error(state, ERROR_CODES["TOO_MANY_PARAMS"], "mapping key count exceeds the configured input bound")
+                    state.limit_hit = True
+                    break
+                if not isinstance(key, str):
+                    _error(state, ERROR_CODES["INVALID_INPUT"], "mapping keys must be strings")
                     continue
-                for index, item in enumerate(child):
-                    if not _append_object_entry(state, entries, child_path + (index,), item):
-                        break
-                continue
-            if not _append_object_entry(state, entries, child_path, child):
-                break
+                try:
+                    if type(key) is not str and str.__len__(key) > state.policy.max_key_length:
+                        _error(state, ERROR_CODES["KEY_TOO_LONG"], "parameter key exceeds the configured byte length")
+                        continue
+                    key = exact_string(key)
+                except Exception:
+                    _error(state, ERROR_CODES["INVALID_INPUT"], "mapping keys could not be read safely")
+                    continue
+                child_path = path + (key,)
+                if isinstance(child, Mapping):
+                    _flatten_mapping(child, child_path, state, entries, active, seen)
+                    continue
+                if isinstance(child, (list, tuple)):
+                    try:
+                        child_length = len(child)
+                    except Exception:
+                        _error(state, ERROR_CODES["INVALID_INPUT"], "array input length could not be read safely", key)
+                        continue
+                    if child_length > state.policy.max_array_length:
+                        _error(state, ERROR_CODES["SPARSE_ARRAY"], "array input exceeds the configured maximum length", key)
+                        continue
+                    try:
+                        for index, item in enumerate(child):
+                            if not _append_object_entry(state, entries, child_path + (index,), item):
+                                break
+                    except Exception:
+                        _error(state, ERROR_CODES["INVALID_INPUT"], "array input failed while being read", key)
+                    continue
+                if not _append_object_entry(state, entries, child_path, child):
+                    break
+        except Exception:
+            _error(state, ERROR_CODES["INVALID_INPUT"], "mapping input failed while being read", _display_object_path(path))
     finally:
         active.discard(identity)
 
 
+def _accumulate_entry_bytes(entries: List[_Entry], maximum: int) -> int:
+    total = 0
+    for entry in entries:
+        for value in (entry.raw_key, entry.raw_value):
+            remaining = maximum + 1 - total
+            if remaining <= 0:
+                return maximum + 1
+            total += utf8_byte_length_capped(value, remaining)
+            if total > maximum:
+                return total
+        total += 1
+    return total
+
+
 def _consume_mapping_input(mapping: Mapping, state: _State) -> List[_Entry]:
     entries: List[_Entry] = []
-    _flatten_mapping(mapping, tuple(), state, entries, set())
-    byte_length = 0
-    for entry in entries:
-        byte_length += utf8_byte_length(entry.raw_key) + utf8_byte_length(entry.raw_value) + 1
+    try:
+        _flatten_mapping(mapping, tuple(), state, entries, set(), {})
+    except Exception:
+        _error(state, ERROR_CODES["INVALID_INPUT"], "mapping input failed while being read")
+    byte_length = _accumulate_entry_bytes(entries, state.policy.max_bytes)
     state.byte_length = byte_length
     if byte_length > state.policy.max_bytes:
         _error(state, ERROR_CODES["QUERY_TOO_LARGE"], "query byte length exceeds the configured maximum")
@@ -689,16 +862,16 @@ def _consume_pair_items(pairs: Iterable, state: _State) -> List[_Entry]:
     entries: List[_Entry] = []
     try:
         iterator = iter(pairs)
-    except TypeError:
+    except Exception:
         _error(state, ERROR_CODES["INVALID_INPUT"], "parameter input must be a mapping or iterable of pairs")
         return entries
     try:
         for pair in iterator:
-            if len(entries) >= state.policy.max_params:
+            state.param_count += 1
+            if state.param_count > state.policy.max_params:
                 if not state.limit_hit:
                     _error(state, ERROR_CODES["TOO_MANY_PARAMS"], "query parameter count exceeds the configured maximum")
                     state.limit_hit = True
-                state.param_count += 1
                 break
             try:
                 key, value = pair
@@ -708,33 +881,45 @@ def _consume_pair_items(pairs: Iterable, state: _State) -> List[_Entry]:
             if not isinstance(key, str):
                 _error(state, ERROR_CODES["INVALID_INPUT"], "parameter pair keys must be strings")
                 continue
+            try:
+                if type(key) is not str and str.__len__(key) > state.policy.max_key_length:
+                    _error(state, ERROR_CODES["KEY_TOO_LONG"], "parameter key exceeds the configured byte length")
+                    continue
+                key = exact_string(key)
+            except Exception:
+                _error(state, ERROR_CODES["INVALID_INPUT"], "parameter pair keys could not be read safely")
+                continue
+            if _str_subclass_exceeds_limit(value, state.policy.max_value_length):
+                _error(state, ERROR_CODES["VALUE_TOO_LONG"], "parameter value exceeds the configured byte length", key)
+                continue
             scalar = _scalar_or_error(value)
             if scalar is None:
                 _error(state, ERROR_CODES["INVALID_INPUT"], "parameter pair values must be scalar query values", key)
                 continue
             entries.append(
                 _Entry(
-                    ordinal=len(entries) + 1,
+                    ordinal=state.param_count,
                     raw_key=key,
                     raw_value=scalar,
                     direct=True,
                     object_path=(key,),
                 )
             )
-            state.param_count += 1
     except Exception:
         _error(state, ERROR_CODES["INVALID_INPUT"], "parameter input iterator failed while being read")
-    byte_length = 0
-    for entry in entries:
-        byte_length += utf8_byte_length(entry.raw_key) + utf8_byte_length(entry.raw_value) + 1
+    byte_length = _accumulate_entry_bytes(entries, state.policy.max_bytes)
     state.byte_length = byte_length
     if byte_length > state.policy.max_bytes:
         _error(state, ERROR_CODES["QUERY_TOO_LARGE"], "query byte length exceeds the configured maximum")
     return entries
 
 
-def _framework_lists(input_value: Any) -> Optional[Iterable]:
-    lists = getattr(input_value, "lists", None)
+def _framework_lists(input_value: Any, state: _State) -> Optional[Iterable]:
+    try:
+        lists = getattr(input_value, "lists", None)
+    except Exception:
+        _error(state, ERROR_CODES["INVALID_INPUT"], "framework parameter object could not be read safely")
+        return iter(())
     if callable(lists):
         def generate_pairs():
             for key, values in lists():
@@ -745,12 +930,17 @@ def _framework_lists(input_value: Any) -> Optional[Iterable]:
                     yield key, values
 
         return generate_pairs()
-    multi_items = getattr(input_value, "multi_items", None)
+    try:
+        multi_items = getattr(input_value, "multi_items", None)
+    except Exception:
+        _error(state, ERROR_CODES["INVALID_INPUT"], "framework parameter object could not be read safely")
+        return iter(())
     if callable(multi_items):
         try:
             return iter(multi_items())
-        except (TypeError, ValueError):
-            return None
+        except Exception:
+            _error(state, ERROR_CODES["INVALID_INPUT"], "framework parameter object could not be read safely")
+            return iter(())
     return None
 
 
@@ -763,11 +953,14 @@ def _looks_like_asgi_scope(input_value: Any) -> bool:
 
 
 def _looks_like_wsgi_environ(input_value: Any) -> bool:
-    return (
-        isinstance(input_value, Mapping)
-        and "QUERY_STRING" in input_value
-        and any(isinstance(key, str) and key.startswith("wsgi.") for key in input_value.keys())
-    )
+    if not isinstance(input_value, Mapping) or "QUERY_STRING" not in input_value:
+        return False
+    for index, key in enumerate(input_value.keys()):
+        if index >= 128:
+            return False
+        if isinstance(key, str) and key.startswith("wsgi."):
+            return True
+    return False
 
 
 def audit_params(input_value: Any, policy: Any = None, schema: Any = None, **policy_overrides: Any) -> QueryAuditResult:
@@ -778,22 +971,43 @@ def audit_params(input_value: Any, policy: Any = None, schema: Any = None, **pol
     structured nested query trees. No framework package is imported or required.
     """
 
-    if _looks_like_asgi_scope(input_value):
-        return audit_query(input_value.get("query_string", b""), policy=policy, schema=schema, **policy_overrides)
-    if _looks_like_wsgi_environ(input_value):
-        return audit_query(input_value.get("QUERY_STRING", ""), policy=policy, schema=schema, **policy_overrides)
-
     resolved_policy = normalize_policy(policy, **policy_overrides)
     state = _State(resolved_policy)
-    framework_pairs = _framework_lists(input_value)
-    if framework_pairs is not None:
-        entries = _consume_pair_items(framework_pairs, state)
-    elif isinstance(input_value, Mapping):
-        entries = _consume_mapping_input(input_value, state)
-    elif isinstance(input_value, (str, bytes)):
-        return audit_query(input_value, policy=resolved_policy, schema=schema)
-    else:
-        entries = _consume_pair_items(input_value, state)
+    try:
+        asgi_scope = _looks_like_asgi_scope(input_value)
+        wsgi_environ = False if asgi_scope else _looks_like_wsgi_environ(input_value)
+    except Exception:
+        _error(state, ERROR_CODES["INVALID_INPUT"], "framework input object could not be inspected safely")
+        return _finish_analysis([], state, schema)
+
+    if asgi_scope:
+        try:
+            query_string = input_value.get("query_string", b"")
+        except Exception:
+            _error(state, ERROR_CODES["INVALID_INPUT"], "ASGI query string could not be read safely")
+            return _finish_analysis([], state, schema)
+        return audit_query(query_string, policy=resolved_policy, schema=schema)
+    if wsgi_environ:
+        try:
+            query_string = input_value.get("QUERY_STRING", "")
+        except Exception:
+            _error(state, ERROR_CODES["INVALID_INPUT"], "WSGI query string could not be read safely")
+            return _finish_analysis([], state, schema)
+        return audit_query(query_string, policy=resolved_policy, schema=schema)
+
+    try:
+        framework_pairs = _framework_lists(input_value, state)
+        if framework_pairs is not None:
+            entries = _consume_pair_items(framework_pairs, state)
+        elif isinstance(input_value, Mapping):
+            entries = _consume_mapping_input(input_value, state)
+        elif isinstance(input_value, (str, bytes)):
+            return audit_query(input_value, policy=resolved_policy, schema=schema)
+        else:
+            entries = _consume_pair_items(input_value, state)
+    except Exception:
+        _error(state, ERROR_CODES["INVALID_INPUT"], "parameter input object failed while being read")
+        entries = []
     return _finish_analysis(entries, state, schema)
 
 
@@ -866,18 +1080,34 @@ def sanitize_query(input_value: Any, policy: Any = None, schema: Any = None, **p
     initial = _audit_any(input_value, policy=resolved_policy, schema=schema)
     initial_keys = set(initial.params.keys())
     implicated_roots = set()
+    case_collision_folded = set()
     global_error = initial.stats.truncated_findings
     for finding in initial.findings:
         if finding.severity != "error":
             continue
         if finding.param:
-            implicated_roots.add(root_for_param(finding.param, resolved_policy))
+            root = root_for_param(finding.param, resolved_policy)
+            implicated_roots.add(root)
+            if finding.code == ERROR_CODES["CASE_COLLISION"] and root:
+                case_collision_folded.add(root.casefold())
         else:
             global_error = True
+    if case_collision_folded:
+        for key in initial_keys:
+            if key.casefold() in case_collision_folded:
+                implicated_roots.add(key)
     candidates = initial_keys | {root for root in implicated_roots if root}
 
     if global_error:
-        return _empty_sanitized_result(resolved_policy, schema, candidates, bool(candidates or input_value))
+        if isinstance(input_value, bytes):
+            had_input = bytes.__len__(input_value) > 0
+        elif isinstance(input_value, str):
+            had_input = str.__len__(input_value) > 0
+        elif input_value is None:
+            had_input = False
+        else:
+            had_input = True
+        return _empty_sanitized_result(resolved_policy, schema, candidates, bool(candidates) or had_input)
 
     working = mutable_copy(initial.params)
     for root in implicated_roots:

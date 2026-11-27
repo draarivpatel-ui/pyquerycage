@@ -8,6 +8,16 @@ _HEX_DIGITS = "0123456789abcdefABCDEF"
 _UNRFC3986 = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 
 
+def exact_string(value: str) -> str:
+    """Return the exact builtin str value for a str or defensive str subclass input."""
+
+    if type(value) is str:
+        return value
+    if not isinstance(value, str):
+        raise TypeError("value must be str")
+    return str.__getitem__(value, slice(None))
+
+
 def is_hex_digit(char: str) -> bool:
     return len(char) == 1 and char in _HEX_DIGITS
 
@@ -46,6 +56,27 @@ def utf8_byte_length(value: str) -> int:
             total += 3
         else:
             total += 4
+    return total
+
+
+def utf8_byte_length_capped(value: str, maximum: int) -> int:
+    """Return UTF-8 byte length, stopping as soon as maximum is exceeded."""
+
+    if not isinstance(value, str):
+        raise TypeError("value must be str")
+    total = 0
+    for char in value:
+        code = ord(char)
+        if code < 0x80:
+            total += 1
+        elif code < 0x800:
+            total += 2
+        elif code < 0x10000:
+            total += 3
+        else:
+            total += 4
+        if total > maximum:
+            return total
     return total
 
 
@@ -96,7 +127,9 @@ def first_forbidden_character(value: str) -> tuple:
 def neutralize_terminal(value: object, limit: int = 240) -> str:
     """Neutralize terminal control and bidirectional characters in display text."""
 
-    if not isinstance(value, str):
+    if isinstance(value, str):
+        value = exact_string(value)
+    else:
         value = str(value)
     output = []
     length = 0

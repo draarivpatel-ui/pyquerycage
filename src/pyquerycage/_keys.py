@@ -90,6 +90,23 @@ def _split_dot_segment(value: str, output: List[PathSegment], error: ErrorCallba
     return True
 
 
+def tolerant_key_segments(key: str) -> Tuple[PathSegment, ...]:
+    """Extract candidate key segments even when bracket or dot structure is malformed."""
+
+    parts = []
+    current = []
+    for char in key:
+        if char in "[].":
+            if current:
+                parts.append("".join(current))
+                current = []
+            continue
+        current.append(char)
+    if current:
+        parts.append("".join(current))
+    return tuple(PathSegment("key", part) for part in parts)
+
+
 def parse_key_path(key: str, policy, error: ErrorCallback) -> Optional[Tuple[PathSegment, ...]]:
     """Parse a bounded bracket and optional dot path.
 

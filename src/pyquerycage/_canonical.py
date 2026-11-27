@@ -5,14 +5,14 @@ import math
 from collections.abc import Mapping
 from typing import Any, List, Tuple
 
-from ._text import encode_rfc3986
+from ._text import encode_rfc3986, exact_string
 
 
 def scalar_to_string(value: Any) -> str:
     """Convert a supported scalar query value to its canonical string form."""
 
     if isinstance(value, str):
-        return value
+        return exact_string(value)
     if value is None:
         return ""
     if type(value) is bool:
