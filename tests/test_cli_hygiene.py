@@ -189,7 +189,7 @@ class TestRepoHygiene(unittest.TestCase):
         self.assertIn("types: [published]", text)
         self.assertIn("id-token: write", text)
         self.assertIn("environment:", text)
-        self.assertIn("pypa/gh-action-pypi-publish@release/v1", text)
+        self.assertRegex(text, r"pypa/gh-action-pypi-publish@[0-9a-f]{40}")
 
     def test_ci_python_matrix(self):
         text = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
