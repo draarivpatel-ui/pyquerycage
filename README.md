@@ -92,6 +92,10 @@ Dangerous key segments are detected in plain, bracket, dot, encoded, and nested-
 
 Keys such as `$ne`, `$gt`, `$where`, `$regex`, `$expr`, `$function`, `$or`, `$lookup`, and every other leading-dollar key are blocked across raw query strings, bracket notation, nested mappings, framework multidicts, WSGI query strings, and ASGI scopes. Percent-encoded forms such as `%24ne` and nested encoded forms are detected.
 
+### Credentials in query strings
+
+Keys that name a credential, such as `token`, `password`, `api_key`, `secret`, `session_id`, and `authorization`, are rejected by default with `PYQUERYCAGE_SECRET_IN_QUERY`, and their values are left out of the result, because query strings are copied into logs, history, and referrers. Endpoints that must accept such a key, for example a password reset link, can set `reject_secrets=False`.
+
 ### Typed schema validation
 
 `audit_query()` and `audit_params()` accept an optional schema keyed by top-level parameter name:
