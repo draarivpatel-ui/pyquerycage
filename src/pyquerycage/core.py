@@ -993,6 +993,12 @@ def audit_params(input_value: Any, policy: Any = None, schema: Any = None, **pol
         except Exception:
             _error(state, ERROR_CODES["INVALID_INPUT"], "WSGI query string could not be read safely")
             return _finish_analysis([], state, schema)
+        if type(query_string) is str:
+            # PEP 3333 carries the raw request bytes as a latin-1 native string.
+            try:
+                query_string = query_string.encode("latin-1")
+            except UnicodeEncodeError:
+                pass
         return audit_query(query_string, policy=resolved_policy, schema=schema)
 
     try:

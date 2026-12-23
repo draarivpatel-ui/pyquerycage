@@ -50,6 +50,21 @@ class TestParamsMatrix(unittest.TestCase):
         self.assertTrue(r.ok)
         self.assertEqual(r.params["a"], "1")
 
+    def test_wsgi_raw_utf8_bytes_use_pep3333_latin1_transport(self):
+        r = audit_params({"QUERY_STRING": "q=caf\u00c3\u00a9", "wsgi.version": (1, 0)}, policy="rest-api")
+        self.assertTrue(r.ok)
+        self.assertEqual(r.params["q"], "caf\u00e9")
+
+    def test_wsgi_raw_format_character_rejected(self):
+        r = audit_params({"QUERY_STRING": "q=\u00ef\u00bb\u00bfx", "wsgi.version": (1, 0)}, policy="rest-api")
+        self.assertFalse(r.ok)
+        self.assertIn("PYQUERYCAGE_BIDI_OR_FORMAT_CHARACTER", [f.code for f in r.findings])
+
+    def test_wsgi_raw_invalid_utf8_rejected(self):
+        r = audit_params({"QUERY_STRING": "q=\u00ff", "wsgi.version": (1, 0)}, policy="rest-api")
+        self.assertFalse(r.ok)
+        self.assertIn("PYQUERYCAGE_INVALID_ENCODING", [f.code for f in r.findings])
+
     def test_asgi(self):
         r = audit_params({"type": "http", "query_string": b"a=1"}, policy="rest-api")
         self.assertTrue(r.ok)
