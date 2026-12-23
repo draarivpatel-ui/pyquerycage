@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- WSGI `QUERY_STRING` is read as PEP 3333 latin-1 transport bytes, so raw UTF-8 in the query decodes as it does in Django and Werkzeug.
+
 ## [1.0.0] - 2026-11-27
 
 ### Added
