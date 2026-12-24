@@ -157,6 +157,18 @@ serialize_query({"user": {"name": "Ada Lovelace"}}, policy="rest-api")
 # user%5Bname%5D=Ada%20Lovelace
 ```
 
+### Literal percent signs
+
+Serialization treats keys and values as decoded text. With the `rest-api` policy,
+`{"x": "%41"}` becomes `x=%2541`. Parsing this output with the same policy
+raises `QueryValidationError` with code `PYQUERYCAGE_DOUBLE_ENCODING` because
+one decoding pass leaves a percent sign followed by two hexadecimal digits.
+This applies to keys too. Literal `%zz` and `100%` round-trip normally.
+
+If your application needs literal percent triplets, a policy with
+`reject_double_encoding=False` preserves `%41` as text. Use that option only
+when downstream code will not decode the result again.
+
 ## Policies
 
 Built-in presets:

@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 
-from pyquerycage import REST_API_POLICY, QuerySerializationError, audit_query, parse_query, sanitize_query, serialize_query
+from pyquerycage import REST_API_POLICY, QuerySerializationError, QueryValidationError, audit_query, parse_query, sanitize_query, serialize_query
 
 
 def ser(params, policy="rest-api"):
@@ -26,6 +27,23 @@ def expect_sanitize(query, expected, removed=(), policy="rest-api"):
 
 
 class TestSerializerSanitize(unittest.TestCase):
+    def test_literal_percent_triplets_in_keys_and_values(self):
+        literal = replace(REST_API_POLICY, reject_double_encoding=False)
+        for params, encoded in (({"x": "%41"}, "x=%2541"), ({"%41": "x"}, "%2541=x")):
+            with self.subTest(params=params):
+                self.assertEqual(ser(params), encoded)
+                with self.assertRaises(QueryValidationError) as error:
+                    parse_query(encoded, policy=REST_API_POLICY)
+                self.assertEqual(error.exception.code, "PYQUERYCAGE_DOUBLE_ENCODING")
+                self.assertEqual(ser(params, literal), encoded)
+                self.assertEqual(parse_query(encoded, policy=literal), params)
+
+    def test_other_literal_percent_signs_roundtrip(self):
+        for value, encoded in (("%zz", "x=%25zz"), ("100%", "x=100%25")):
+            with self.subTest(value=value):
+                self.assertEqual(ser({"x": value}), encoded)
+                self.assertEqual(parse_query(encoded, policy=REST_API_POLICY)["x"], value)
+
     def test_spaces_use_percent20(self):
         self.assertEqual(ser({"q": "hello world"}), "q=hello%20world")
 
