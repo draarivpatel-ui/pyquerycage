@@ -35,7 +35,7 @@ from pyquerycage._immutable import FrozenDict
 
 class TestPublicApi(unittest.TestCase):
     def test_version_is_three_part_semver(self):
-        self.assertEqual(PYQUERYCAGE_VERSION, "1.1.0")
+        self.assertEqual(PYQUERYCAGE_VERSION, "1.1.1")
         self.assertRegex(PYQUERYCAGE_VERSION, r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
     def test_error_code_alias(self):

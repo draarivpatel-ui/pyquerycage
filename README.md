@@ -1,6 +1,6 @@
 # pyquerycage
 
-pyquerycage is a production-grade, zero-dependency, standard-library-only Python security firewall for URL query strings and already parsed query parameter mappings. It combines strict percent-decoding, bounded parsing, HTTP Parameter Pollution defenses, bracket and dot path validation, Python attribute pollution detection, JavaScript prototype pollution detection, and MongoDB/NoSQL operator key detection.
+pyquerycage is a zero-dependency, standard-library-only Python security firewall for URL query strings and already parsed query parameter mappings. It combines strict percent-decoding, bounded parsing, HTTP Parameter Pollution defenses, bracket and dot path validation, Python attribute pollution detection, JavaScript prototype pollution detection, and MongoDB/NoSQL operator key detection.
 
 The package supports Python 3.9 and newer, has no runtime dependencies, and ships a `py.typed` marker.
 
@@ -16,11 +16,7 @@ pyquerycage fails closed by default. It does not try to guess which conflicting 
 python3 -m pip install pyquerycage
 ```
 
-For local development:
-
-```bash
-PYTHONPATH=src python3 -m unittest discover -s tests
-```
+For a source checkout, use `python3 -m pip install .`.
 
 ## Quick start
 

@@ -18,7 +18,7 @@ class TestCli(unittest.TestCase):
     def test_version(self):
         r = run_cli(["--version"])
         self.assertEqual(r.returncode, 0)
-        self.assertIn(b"pyquerycage 1.1.0", r.stdout)
+        self.assertIn(b"pyquerycage 1.1.1", r.stdout)
 
     def test_audit_valid_json(self):
         r = run_cli(["audit", "page=1", "--policy", "rest-api", "--json"])
@@ -177,7 +177,7 @@ class TestRepoHygiene(unittest.TestCase):
 
     def test_pyproject_version_and_python(self):
         text = (ROOT / "pyproject.toml").read_text()
-        self.assertIn('version = "1.1.0"', text)
+        self.assertIn('version = "1.1.1"', text)
         self.assertIn('requires-python = ">=3.9"', text)
         self.assertIn("dependencies = []", text)
 
