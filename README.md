@@ -76,7 +76,7 @@ Duplicate parameter policy is configurable:
 - `last`: the last value wins with a warning
 - `allow_list`: only roots named in `duplicate_allowlist` are collected as arrays
 
-The firewall also detects case collisions such as `role` and `ROLE`, encoded key collisions such as `role` and `%72ole`, scalar versus array confusion such as `id=1&id[]=2`, and append versus explicit index confusion.
+The firewall also detects case collisions such as `role` and `ROLE`, encoded key collisions such as `role` and `%72ole`, scalar versus array confusion such as `id=1&id[]=2`, and append versus explicit index confusion. Case collisions are found at every nesting level, for example `user[role]` and `user[ROLE]`.
 
 ### Bracket, dot, prototype, and attribute path defenses
 
@@ -138,6 +138,8 @@ audit_params({"type": "http", "query_string": b"page=1"})
 audit_params([("tag", "python"), ("tag", "security")])
 ```
 
+A mapping counts as an ASGI scope only when `query_string` is bytes, and as a WSGI environ only when a `wsgi.` key holds what a server puts there, such as the `wsgi.version` tuple. Any other mapping is audited as parameters.
+
 Plain mapping values may be scalars, nested mappings, or arrays of scalars. Scalar integers, floats, booleans, strings, and `None` are converted to canonical string form. Unsupported objects are rejected.
 
 ## Canonical serialization
@@ -150,6 +152,7 @@ Plain mapping values may be scalars, nested mappings, or arrays of scalars. Scal
 - deterministic key ordering
 - stable array order
 - bracket structure emitted in encoded form
+- nested keys that look like array indexes, such as `0` or `-1`, raise `PYQUERYCAGE_SERIALIZATION_ERROR`; `audit_params` accepts them and leaves `canonical_query` empty
 
 Example:
 

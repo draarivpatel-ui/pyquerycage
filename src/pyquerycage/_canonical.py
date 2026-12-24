@@ -48,6 +48,9 @@ def serialize_tree(tree: Any) -> str:
             for key in _sorted_keys(node):
                 if not isinstance(key, str):
                     raise ValueError("query keys must be strings")
+                if key.startswith("-") or (key.isascii() and key.isdigit()):
+                    # a[0] would be read back as an array item.
+                    raise ValueError("nested key looks like an array index")
                 child_prefix = prefix + "%5B" + encode_rfc3986(key) + "%5D"
                 emit(child_prefix, node[key])
             return

@@ -1,7 +1,7 @@
 """pyquerycage: zero-dependency query-string and parameter security firewall."""
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 PYQUERYCAGE_VERSION = __version__
 
 from ._immutable import FrozenDict

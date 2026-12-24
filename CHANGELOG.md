@@ -4,11 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-23
 
 ### Fixed
 
 - WSGI `QUERY_STRING` is read as PEP 3333 latin-1 transport bytes, so raw UTF-8 in the query decodes as it does in Django and Werkzeug.
+- Parsed parameters can no longer be taken for an ASGI scope or a WSGI environ. A scope needs `query_string` as bytes, an environ needs `wsgi.version` as a tuple or a stream such as `wsgi.input`.
+- Nested names that differ only by case are reported as `PYQUERYCAGE_CASE_COLLISION`.
+- `serialize_query` raises an error for nested keys that would be read back as array indexes.
+
+### Changed
+
+- More credential names are rejected by default, for example `pwd`, `auth_token`, `access_key` and `PHPSESSID`.
 
 ## [1.0.0] - 2026-11-27
 

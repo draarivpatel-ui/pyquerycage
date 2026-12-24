@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ._canonical import serialize_tree
 from .core import _first_error, audit_params
 from .errors import ERROR_CODES, QuerySerializationError
 
@@ -20,6 +21,6 @@ def serialize_query(params: Any, policy: Any = None, **policy_overrides: Any) ->
     if failure is not None:
         raise QuerySerializationError(failure.code, failure.message, failure.param, failure.index)
     try:
-        return result.canonical_query
+        return serialize_tree(result.params)
     except Exception as error:
         raise QuerySerializationError(ERROR_CODES["SERIALIZATION_ERROR"], "query parameters cannot be safely serialized") from error

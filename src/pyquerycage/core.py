@@ -424,6 +424,24 @@ def _detect_collisions(entries: List[_Entry], state: _State) -> None:
                 first.ordinal,
             )
 
+    siblings: Dict[Tuple[Tuple[str, str], ...], Dict[str, str]] = {}
+    for entry in entries:
+        for index in range(1, len(entry.path)):
+            segment = entry.path[index]
+            if segment.kind != "key":
+                continue
+            parent = _path_key(entry)[:index]
+            known = siblings.setdefault(parent, {})
+            if known.setdefault(segment.value.casefold(), segment.value) != segment.value:
+                _add_finding(
+                    state,
+                    ERROR_CODES["CASE_COLLISION"],
+                    "error" if state.policy.reject_case_collisions else "warning",
+                    "nested parameter names differ only by letter case",
+                    entry.key,
+                    entry.ordinal,
+                )
+
     for root, shape_variants in shapes.items():
         if len(shape_variants) > 1:
             first = next((entry for entry in entries if entry.root_key == root), None)
@@ -948,7 +966,9 @@ def _looks_like_asgi_scope(input_value: Any) -> bool:
     return (
         isinstance(input_value, Mapping)
         and input_value.get("type") in ("http", "websocket")
-        and "query_string" in input_value
+        # ASGI carries bytes. Parsed parameters are text, so a caller cannot
+        # hide other parameters behind ?type=http&query_string=.
+        and isinstance(input_value.get("query_string"), bytes)
     )
 
 
@@ -958,8 +978,15 @@ def _looks_like_wsgi_environ(input_value: Any) -> bool:
     for index, key in enumerate(input_value.keys()):
         if index >= 128:
             return False
+        # PEP 3333 requires wsgi.version as the tuple (1, 0) and wsgi.input as a
+        # stream. Parsed parameters, also from JSON, hold neither.
         if isinstance(key, str) and key.startswith("wsgi."):
-            return True
+            value = input_value[key]
+            if isinstance(value, tuple):
+                if value and all(type(item) is int for item in value):
+                    return True
+            elif value is not None and not isinstance(value, (str, bytes, int, float, list, Mapping)):
+                return True
     return False
 
 
@@ -1116,8 +1143,12 @@ def sanitize_query(input_value: Any, policy: Any = None, schema: Any = None, **p
         return _empty_sanitized_result(resolved_policy, schema, candidates, bool(candidates) or had_input)
 
     working = mutable_copy(initial.params)
-    for root in implicated_roots:
-        if root in working:
+    for root in list(working):
+        try:
+            serialize_tree({root: working[root]})
+        except (TypeError, ValueError, UnicodeEncodeError):
+            implicated_roots.add(root)
+        if root in implicated_roots:
             del working[root]
     try:
         canonical = serialize_tree(working)
