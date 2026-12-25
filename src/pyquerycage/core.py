@@ -973,7 +973,13 @@ def _looks_like_asgi_scope(input_value: Any) -> bool:
 
 
 def _looks_like_wsgi_environ(input_value: Any) -> bool:
-    if not isinstance(input_value, Mapping) or "QUERY_STRING" not in input_value:
+    if not isinstance(input_value, Mapping):
+        return False
+    # PEP 3333 permits servers to omit QUERY_STRING on requests without a query.
+    version = input_value.get("wsgi.version")
+    if type(version) is tuple and version == (1, 0) and callable(getattr(input_value.get("wsgi.input"), "read", None)):
+        return True
+    if "QUERY_STRING" not in input_value:
         return False
     for index, key in enumerate(input_value.keys()):
         if index >= 128:

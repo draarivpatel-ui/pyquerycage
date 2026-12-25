@@ -18,6 +18,15 @@ class ScopeAndNestedCaseTests(unittest.TestCase):
             with self.assertRaises(QuerySerializationError):
                 serialize_query(value, policy="rest-api")
 
+    def test_wsgi_without_query_string_has_no_parameters(self):
+        environ = {}
+        setup_testing_defaults(environ)
+        environ.pop("QUERY_STRING", None)
+        result = audit_params(environ)
+        self.assertTrue(result.ok, self.codes(result))
+        self.assertEqual(dict(result.params), {})
+        self.assertEqual(environ["wsgi.input"].tell(), 0)
+
     def test_real_server_scopes_still_work(self):
         self.assertEqual(dict(audit_params({"type": "http", "query_string": b"page=1", "path": "/"}).params), {"page": "1"})
         self.assertEqual(dict(audit_params({"QUERY_STRING": "page=1", "wsgi.version": (1, 0), "wsgi.url_scheme": "http"}).params), {"page": "1"})
