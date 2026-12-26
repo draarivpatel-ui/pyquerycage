@@ -13,7 +13,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Changed
 
-- The README explains literal percent triplets and canonical query round trips.
+- The README explains literal percent triplets in queries.
 
 ## [1.1.1] - 2026-12-24
 
