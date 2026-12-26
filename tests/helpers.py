@@ -26,7 +26,3 @@ def run_cli(args, input_bytes=b"", cwd=ROOT):
 
 def finding_codes(result):
     return {finding.code for finding in result.findings}
-
-
-def finding_codes_list(result):
-    return [finding.code for finding in result.findings]

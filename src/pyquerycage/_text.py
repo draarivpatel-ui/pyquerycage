@@ -80,21 +80,6 @@ def utf8_byte_length_capped(value: str, maximum: int) -> int:
     return total
 
 
-def has_surrogate(value: str) -> bool:
-    for char in value:
-        code = ord(char)
-        if 0xD800 <= code <= 0xDFFF:
-            return True
-    return False
-
-
-def first_surrogate_index(value: str) -> int:
-    for index, char in enumerate(value):
-        if 0xD800 <= ord(char) <= 0xDFFF:
-            return index
-    return -1
-
-
 def forbidden_character_kind(char: str) -> str:
     """Classify a forbidden control, format, separator, or surrogate character."""
 
