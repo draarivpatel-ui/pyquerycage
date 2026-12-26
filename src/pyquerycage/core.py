@@ -106,10 +106,6 @@ def _warning(state: _State, code: str, message: str, param: Optional[str] = None
     _add_finding(state, code, "warning", message, param, index)
 
 
-def _entry_error(entry: _Entry, state: _State, code: str, message: str) -> None:
-    _error(state, code, message, entry.key or entry.raw_key, entry.ordinal)
-
-
 def _decode_bytes_input(data: bytes, state: _State) -> Optional[str]:
     try:
         return bytes.decode(data, "utf-8", "strict")
