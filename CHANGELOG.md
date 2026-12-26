@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
+## [1.1.2] - 2026-12-26
+
+### Fixed
+
+- WSGI requests without `QUERY_STRING` are read as empty queries when `wsgi.version` is `(1, 0)` and `wsgi.input` is readable.
+- `QueryCage` methods now declare their result types for type checkers.
+
+### Changed
+
+- The README explains literal percent triplets and canonical query round trips.
+
 ## [1.1.1] - 2026-12-24
 
 ### Fixed
