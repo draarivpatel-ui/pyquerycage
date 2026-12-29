@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Tuple
 
 from ._immutable import FrozenDict, thaw
+from .policy import QueryPolicy
 
 
 @dataclass(frozen=True)
@@ -86,7 +87,7 @@ class QueryAuditResult:
     params: Mapping[str, Any]
     findings: Tuple[QueryFinding, ...]
     stats: QueryStats
-    policy: Any
+    policy: QueryPolicy
     canonical_query: str = ""
     removed_params: Tuple[str, ...] = ()
     changed: bool = False
