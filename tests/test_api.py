@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import unittest
 from dataclasses import FrozenInstanceError
+from typing import get_type_hints
 
 from pyquerycage import (
     CODE,
@@ -68,6 +69,10 @@ class TestPublicApi(unittest.TestCase):
         result = audit_query("a=1")
         with self.assertRaises(FrozenInstanceError):
             result.ok = False
+
+    def test_result_policy_field_names_its_type(self):
+        hints = get_type_hints(QueryAuditResult)
+        self.assertIs(hints["policy"], QueryPolicy)
 
     def test_params_are_immutable_mapping(self):
         params = parse_query("a=1")

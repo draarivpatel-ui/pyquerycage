@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog, and this project adheres to Semantic Versioning.
 
+## [Unreleased]
+
+### Changed
+
+- The `policy` field of `QueryAuditResult` names its type, `QueryPolicy`, so `mypy --strict` can check code that reads it. Before, the field was `Any`.
+
 ## [1.1.2] - 2026-12-26
 
 ### Fixed
