@@ -118,8 +118,11 @@ Supported types are `str`, `int`, `float`, `bool`, `enum`, `uuid`, and `iso_date
 ```python
 from pyquerycage import audit_params
 
-# Plain or nested dictionaries
-audit_params({"page": "1", "user": {"name": "public"}})
+# Plain dictionaries
+audit_params({"page": "1"})
+
+# Nested dictionaries: the default strict policy refuses any nesting
+audit_params({"page": "1", "user": {"name": "public"}}, policy="rest-api")
 
 # Flask or Django style multidicts through .lists()
 # Starlette style query mappings through .multi_items()
@@ -130,7 +133,7 @@ audit_params({"QUERY_STRING": "page=1", "wsgi.version": (1, 0)})
 # ASGI scope
 audit_params({"type": "http", "query_string": b"page=1"})
 
-# Iterable pairs, preserving duplicates
+# Iterable pairs keep duplicates, so a repeated name is refused
 audit_params([("tag", "python"), ("tag", "security")])
 ```
 
