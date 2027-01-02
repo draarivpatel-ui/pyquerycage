@@ -6,8 +6,11 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [Unreleased]
 
+## [1.1.3] - 2027-01-02
+
 ### Changed
 
+- The README example with nested parameters uses `policy="rest-api"`. The default strict policy refuses nesting.
 - The `policy` field of `QueryAuditResult` names its type, `QueryPolicy`, so `mypy --strict` can check code that reads it. Before, the field was `Any`.
 
 ## [1.1.2] - 2026-12-26
